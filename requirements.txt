@@ -1,0 +1,11 @@
+# Core analysis
+pandas>=2.0
+numpy>=1.24
+statsmodels>=0.14
+arch>=6.0
+
+# Static figures
+matplotlib>=3.7
+
+# Data download (only needed for download_etf_data.py / download_index.py)
+tushare>=1.4
