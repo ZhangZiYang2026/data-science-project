@@ -16,41 +16,42 @@ START_DATE = "20200101"
 END_DATE = "20261231"
 
 ETF_LIST = {
-    # 金融
-    "512800.SH": "银行ETF",
-    "512880.SH": "证券ETF",
-    "512070.SH": "保险ETF",
-    "512200.SH": "房地产ETF",
-    # 消费
-    "159928.SZ": "消费ETF",
-    "159996.SZ": "家电ETF",
-    # 医药
-    "512010.SH": "医药ETF",
-    # 科技
-    "515000.SH": "科技ETF",
-    "512760.SH": "芯片ETF",
-    "515880.SH": "通信ETF",
-    "512980.SH": "传媒ETF",
-    # 新能源与制造
-    "516160.SH": "新能源ETF",
-    "516110.SH": "汽车ETF",
-    "512660.SH": "军工ETF",
-    "516950.SH": "基建ETF",
-    # 周期资源
-    "512400.SH": "有色金属ETF",
-    "515220.SH": "煤炭ETF",
-    "159870.SZ": "化工ETF",
-    "515210.SH": "钢铁ETF",
-    # 公用事业
-    "159611.SZ": "电力ETF",
+    # Financials
+    "512800.SH": "Banks ETF",
+    "512880.SH": "Securities ETF",
+    "512070.SH": "Insurance ETF",
+    "512200.SH": "Real Estate ETF",
+    # Consumer
+    "159928.SZ": "Consumer ETF",
+    "159996.SZ": "Appliances ETF",
+    # Healthcare
+    "512010.SH": "Healthcare ETF",
+    # Technology
+    "515000.SH": "Technology ETF",
+    "512760.SH": "Chips ETF",
+    "515880.SH": "Communication ETF",
+    "512980.SH": "Media ETF",
+    # New energy and manufacturing
+    "516160.SH": "New Energy ETF",
+    "516110.SH": "Autos ETF",
+    "512660.SH": "Defense ETF",
+    "516950.SH": "Infrastructure ETF",
+    # Cyclical resources
+    "512400.SH": "Nonferrous Metals ETF",
+    "515220.SH": "Coal ETF",
+    "159870.SZ": "Chemicals ETF",
+    "515210.SH": "Steel ETF",
+    # Utilities
+    "159611.SZ": "Utilities ETF",
 }
 
-RAW_DIR = Path("data/raw")
-PANEL_PATH = Path("data/etf_panel_long.csv")
+ROOT = Path(__file__).resolve().parent
+RAW_DIR = ROOT / "data" / "raw"
+PANEL_PATH = ROOT / "data" / "etf_panel_long.csv"
 
 
 def download_one(pro, ts_code: str, name: str) -> pd.DataFrame:
-    """下载单只 ETF 日线，失败时返回空 DataFrame。"""
+    """Download daily bars for one ETF; return an empty DataFrame on failure."""
     for attempt in range(3):
         try:
             df = pro.fund_daily(
@@ -71,8 +72,8 @@ def download_one(pro, ts_code: str, name: str) -> pd.DataFrame:
         except Exception as e:
             msg = str(e)
             print(f"[ERROR] {ts_code} {name} attempt {attempt + 1}: {msg}")
-            if "权限" in msg or "permission" in msg.lower():
-                print("  -> fund_daily 可能积分不够，请检查 Tushare 账户权限。")
+            if "\u6743\u9650" in msg or "permission" in msg.lower():
+                print("  -> fund_daily may require more Tushare points; check your account permissions.")
                 return pd.DataFrame()
             time.sleep(2)
 
@@ -100,7 +101,7 @@ def main():
     for ts_code, name in ETF_LIST.items():
         csv_path = RAW_DIR / f"{ts_code.replace('.', '_')}.csv"
 
-        # 断点续传：已下载则直接读取，避免重复请求
+        # Resume: read the existing file instead of re-requesting the same data
         if csv_path.exists():
             print(f"[SKIP] {ts_code} {name}: {csv_path}")
             frames.append(pd.read_csv(csv_path, parse_dates=["trade_date"]))
@@ -116,17 +117,17 @@ def main():
             frames.append(df)
             print(f"       saved {len(df)} rows -> {csv_path}")
 
-        time.sleep(0.4)  # 避免触发限流
+        time.sleep(0.4)  # avoid hitting the API rate limit
 
     if frames:
         panel = pd.concat(frames, ignore_index=True)
         panel.to_csv(PANEL_PATH, index=False)
-        print(f"\n合并面板已保存：{PANEL_PATH}，共 {len(panel)} 行")
+        print(f"\nMerged panel saved to {PANEL_PATH} ({len(panel)} rows)")
     else:
-        print("\n没有成功下载任何数据。")
+        print("\nNo data was downloaded successfully.")
 
     if failed:
-        print("\n以下 ETF 下载失败，请检查权限或代码：")
+        print("\nThe following ETFs failed to download; check permissions or codes:")
         for code, name in failed:
             print(f"  {code} {name}")
 

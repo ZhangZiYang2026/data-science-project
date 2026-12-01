@@ -1,11 +1,10 @@
-# Core analysis
+# Packages imported by the Python scripts in this repository.
+# dashboard/index.html loads Plotly in the browser from cdn.plot.ly.
+# Plotly is not imported by the Python code, so it is not listed here.
+
 pandas>=2.0
 numpy>=1.24
 statsmodels>=0.14
 arch>=6.0
-
-# Static figures
 matplotlib>=3.7
-
-# Data download (only needed for download_etf_data.py / download_index.py)
 tushare>=1.4

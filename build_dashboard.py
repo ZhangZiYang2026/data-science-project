@@ -7,21 +7,23 @@ import pandas as pd
 
 import cleaning as cl
 
-# ---------------- 配置 ----------------
+# ---------------- Configuration ----------------
 ETF_NAMES = {
-    "512800.SH": "银行ETF", "512880.SH": "证券ETF", "512070.SH": "保险ETF",
-    "512200.SH": "房地产ETF", "159928.SZ": "消费ETF", "159996.SZ": "家电ETF",
-    "512010.SH": "医药ETF", "515000.SH": "科技ETF", "512760.SH": "芯片ETF",
-    "515880.SH": "通信ETF", "512980.SH": "传媒ETF", "516160.SH": "新能源ETF",
-    "516110.SH": "汽车ETF", "512660.SH": "军工ETF", "516950.SH": "基建ETF",
-    "512400.SH": "有色金属ETF", "515220.SH": "煤炭ETF", "159870.SZ": "化工ETF",
-    "515210.SH": "钢铁ETF", "159611.SZ": "电力ETF",
+    "512800.SH": "Banks ETF", "512880.SH": "Securities ETF", "512070.SH": "Insurance ETF",
+    "512200.SH": "Real Estate ETF", "159928.SZ": "Consumer ETF", "159996.SZ": "Appliances ETF",
+    "512010.SH": "Healthcare ETF", "515000.SH": "Technology ETF", "512760.SH": "Chips ETF",
+    "515880.SH": "Communication ETF", "512980.SH": "Media ETF", "516160.SH": "New Energy ETF",
+    "516110.SH": "Autos ETF", "512660.SH": "Defense ETF", "516950.SH": "Infrastructure ETF",
+    "512400.SH": "Nonferrous Metals ETF", "515220.SH": "Coal ETF", "159870.SZ": "Chemicals ETF",
+    "515210.SH": "Steel ETF", "159611.SZ": "Utilities ETF",
 }
 BENCHMARK = "000300.SH"
 DEFAULT_SELECTED = ["512800.SH", "512880.SH", "515000.SH", "512760.SH",
                     "516160.SH", "515220.SH", "512010.SH", "159928.SZ"]
-OUT_DIR = Path("dashboard")
+ROOT = Path(__file__).resolve().parent
+OUT_DIR = ROOT / "dashboard"
 OUT_DIR.mkdir(exist_ok=True)
+DATA_DIR = ROOT / "data"
 
 
 def clean_floats(arr, digits=6):
@@ -59,7 +61,7 @@ def compute(close, amount, pct, idx_close):
     vol20 = returns.rolling(20).std() * np.sqrt(252)
     mkt_vol20 = mkt.rolling(20).std() * np.sqrt(252)
     drawdown = cum / cum.cummax() - 1
-    beta60 = returns.rolling(60).cov(mkt).div(mkt.var(), axis=0)
+    beta60 = cl.rolling_beta(returns, mkt, window=60)
 
     mkt_vol_pct = mkt_vol20.rank(pct=True)
     regime = pd.cut(mkt_vol_pct, bins=[0, 0.33, 0.67, 1.0],
@@ -94,16 +96,16 @@ def build_verdict_kpis(comp):
     top = mom20_last.idxmax()
     bottom = mom20_last.idxmin()
 
-    s1 = f"成交额为20日均额的 {ratio:.2f} 倍"
-    s2 = f"行业加权涨跌 {w_pct:+.2f}%"
-    s3 = f"当前市场处于 {regime} 状态，近20日领涨 {ETF_NAMES[top]}。"
-    verdict = "；".join([s1, s2, s3])
+    s1 = f"Turnover is {ratio:.2f}x the 20-day average"
+    s2 = f"Turnover-weighted sector return {w_pct:+.2f}%"
+    s3 = f"Market regime: {regime}; 20-day leader: {ETF_NAMES[top]}."
+    verdict = "; ".join([s1, s2, s3])
 
     kpis = [
-        {"label": "行业ETF合计成交额", "value": f"{total:,.1f} 亿", "sub": f"较20日均额 {ratio:.2f}×"},
-        {"label": "行业加权涨跌", "value": f"{w_pct:+.2f}%", "sub": "按成交额加权"},
-        {"label": "沪深300 当日涨跌", "value": f"{mkt_pct:+.2f}%", "sub": f"20日年化波动率 {mkt_vol:.1f}%"},
-        {"label": "市场波动状态", "value": str(regime), "sub": f"20日动量领涨 {ETF_NAMES[top]}"},
+        {"label": "Total sector ETF turnover", "value": f"{total:,.1f} (100M CNY)", "sub": f"{ratio:.2f}x the 20-day average"},
+        {"label": "Weighted sector return", "value": f"{w_pct:+.2f}%", "sub": "Weighted by turnover"},
+        {"label": "CSI 300 daily return", "value": f"{mkt_pct:+.2f}%", "sub": f"20-day annualised vol {mkt_vol:.1f}%"},
+        {"label": "Volatility regime", "value": str(regime), "sub": f"20-day leader: {ETF_NAMES[top]}"},
     ]
     return verdict, kpis
 
@@ -113,12 +115,12 @@ def build_json(close, amount, pct, idx_close, comp):
     codes = list(close.columns)
 
     try:
-        capm_df = pd.read_csv("data/capm_results.csv").set_index("code")
-        coint_df = pd.read_csv("data/cointegration_results.csv").set_index("code")
-        garch_df = pd.read_csv("data/garch_vol.csv", index_col=0, parse_dates=True)
+        capm_df = pd.read_csv(DATA_DIR / "capm_results.csv").set_index("code")
+        coint_df = pd.read_csv(DATA_DIR / "cointegration_results.csv").set_index("code")
+        garch_df = pd.read_csv(DATA_DIR / "garch_vol.csv", index_col=0, parse_dates=True)
         garch_df = garch_df.reindex(close.index).ffill()
     except FileNotFoundError:
-        print("警告: 未找到计量 CSV，请先运行 econometrics.py")
+        print("Warning: econometric CSV files not found; run econometrics.py first")
         capm_df, coint_df, garch_df = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
 
     etf_data = {}
@@ -174,7 +176,7 @@ def build_json(close, amount, pct, idx_close, comp):
         "names": {c: ETF_NAMES[c] for c in codes},
         "default_selected": [c for c in DEFAULT_SELECTED if c in codes],
         "benchmark": {
-            "name": "沪深300",
+            "name": "CSI 300",
             "close": clean_floats(idx_close[BENCHMARK].values, 3),
             "ret": clean_floats(comp["mkt"].values, 6),
             "vol20": clean_floats(comp["mkt_vol20"].values, 5),
@@ -189,7 +191,7 @@ def build_json(close, amount, pct, idx_close, comp):
     }
 
 
-# ----------------- HTML / CSS / JS 模板 -----------------
+# ----------------- HTML / CSS / JS templates -----------------
 CSS = """
 * { box-sizing: border-box; }
 body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f7fa; color: #1f2d3d; }
@@ -269,7 +271,7 @@ function draw(id, traces, layout) {
   Plotly.react(el, traces, Object.assign(base, layout), { displayModeBar: false, responsive: true });
 }
 
-// 0. 指数与 ETF 走势对比（归一化）
+// 0. Index vs ETF cumulative performance (normalised)
 function renderTrend() {
   const dates = sliceDates();
   const codes = selectedCodes();
@@ -277,17 +279,17 @@ function renderTrend() {
 
   const traces = [];
 
-  // 沪深300基准（黑色粗虚线）
+  // CSI 300 benchmark (thick black dashed line)
   const mkt_cum = DATA.benchmark.cum.slice(s, e + 1);
   let mkt_base = mkt_cum.find(v => v != null);
   const mkt_y = mkt_cum.map(v => v == null || !mkt_base ? null : v / mkt_base);
 
   traces.push({
-    x: dates, y: mkt_y, name: "沪深300 (基准)", mode: "lines", 
+    x: dates, y: mkt_y, name: "CSI 300 (benchmark)", mode: "lines", 
     line: { color: "#000", width: 2.5, dash: "dash" }, hoverinfo: "y+name"
   });
 
-  // 选中ETF的走势
+  // Selected ETF performance
   for (const code of codes) {
     const close = DATA.etf[code].close.slice(s, e + 1);
     let base = close.find(v => v != null);
@@ -299,14 +301,14 @@ function renderTrend() {
   }
 
   draw("chart-trend", traces, { 
-      title: "指数与选中ETF走势对比（区间首日 = 1）", 
-      xaxis: { title: "日期" }, 
-      yaxis: { title: "累计净值" }, 
+      title: "Index vs selected ETFs (first day = 1)", 
+      xaxis: { title: "Date" }, 
+      yaxis: { title: "Cumulative net value" }, 
       height: 460 
   });
 }
 
-// 1. 相对强弱
+// 1. Relative strength
 function renderRel() {
   const dates = sliceDates();
   const traces = [];
@@ -316,23 +318,28 @@ function renderRel() {
     const y = rel.map(v => v == null || !base ? null : v / base);
     traces.push({ x: dates, y: y, name: DATA.names[code], mode: "lines", line: { width: 1.6 } });
   }
-  traces.push({ x: dates, y: dates.map(() => 1), mode: "lines", name: "基准", line: { dash: "dash", color: "#888", width: 1 }, showlegend: false });
-  draw("chart-rel", traces, { title: "行业相对强弱（区间首日=1，大于1表示跑赢大盘）", xaxis: { title: "日期" }, yaxis: { title: "相对强弱" }, height: 420 });
+  traces.push({ x: dates, y: dates.map(() => 1), mode: "lines", name: "Benchmark", line: { dash: "dash", color: "#888", width: 1 }, showlegend: false });
+  draw("chart-rel", traces, { title: "Relative strength (first day = 1; above 1 = outperforming)", xaxis: { title: "Date" }, yaxis: { title: "Relative strength" }, height: 420 });
 }
 
-// 2. 合计成交额
+// 2. Aggregate turnover
 function renderTurnover() {
   const codes = selectedCodes();
   const n = DATA.dates.length;
   const total = new Array(n).fill(0).map((_, i) => codes.reduce((sum, c) => sum + (DATA.etf[c].amount[i] || 0), 0));
   const ma20 = total.map((_, i) => i < 19 ? null : total.slice(i - 19, i + 1).reduce((a, b) => a + b, 0) / 20);
   draw("chart-turnover", [
-    { x: sliceDates(), y: sliceArr(total), name: "合计成交额", type: "bar", marker: { color: "#7aa6c2" } },
-    { x: sliceDates(), y: sliceArr(ma20), name: "20日均额", type: "scatter", mode: "lines", line: { color: "#d35400", width: 2 } }
-  ], { title: "合计成交额与20日均额（亿元）", height: 380 });
+    { x: sliceDates(), y: sliceArr(total), name: "Total turnover", type: "bar", marker: { color: "#7aa6c2" } },
+    { x: sliceDates(), y: sliceArr(ma20), name: "20-day average", type: "scatter", mode: "lines", line: { color: "#d35400", width: 2 } }
+  ], {
+    title: "Total turnover vs 20-day average",
+    height: 380,
+    xaxis: { title: "Date" },
+    yaxis: { title: "Turnover (100M CNY)" }
+  });
 }
 
-// 3. 波动率（对比普通波动率与 GARCH）
+// 3. Volatility (rolling vs GARCH)
 function renderVol() {
   const dates = sliceDates();
   const v_roll = sliceArr(DATA.benchmark.vol20).map(x => x == null ? null : x * 100);
@@ -341,10 +348,13 @@ function renderVol() {
   const q33 = quantile(all, 0.33) * 100, q67 = quantile(all, 0.67) * 100;
 
   draw("chart-vol", [
-    { x: dates, y: v_roll, name: "20日滚动波动率", type: "scatter", mode: "lines", line: { color: "#8e44ad", width: 1.5, dash: "dot" } },
-    { x: dates, y: v_garch, name: "GARCH条件波动率", type: "scatter", mode: "lines", line: { color: "#8e44ad", width: 2 }, fill: "tozeroy", fillcolor: "rgba(142,68,173,0.1)" }
+    { x: dates, y: v_roll, name: "20-day rolling volatility", type: "scatter", mode: "lines", line: { color: "#8e44ad", width: 1.5, dash: "dot" } },
+    { x: dates, y: v_garch, name: "GARCH conditional volatility", type: "scatter", mode: "lines", line: { color: "#8e44ad", width: 2 }, fill: "tozeroy", fillcolor: "rgba(142,68,173,0.1)" }
   ], {
-    title: "市场波动状态（滚动 vs GARCH）", height: 380,
+    title: "Market volatility: rolling vs GARCH",
+    height: 380,
+    xaxis: { title: "Date" },
+    yaxis: { title: "Annualised volatility (%)" },
     shapes: [
       { type: "line", xref: "paper", x0: 0, x1: 1, y0: q33, y1: q33, line: { dash: "dot", color: "green" } },
       { type: "line", xref: "paper", x0: 0, x1: 1, y0: q67, y1: q67, line: { dash: "dot", color: "red" } }
@@ -352,7 +362,7 @@ function renderVol() {
   });
 }
 
-// 4. Regime 收益
+// 4. Regime-conditional returns
 function renderRegime() {
   const codes = selectedCodes();
   const [s, e] = dateRange();
@@ -368,13 +378,16 @@ function renderRegime() {
     for (let j = 0; j < 3; j++) byRegime[j].push(c3[j] ? s3[j] / c3[j] * 100 : null);
   }
   draw("chart-regime", groups.map((g, j) => ({ x: labels, y: byRegime[j], name: g, type: "bar", marker: { color: colors[g] } })), {
-    title: "不同波动状态下的平均日收益", barmode: "group", height: 460, xaxis: { tickangle: -40 },
+    title: "Average daily return by volatility regime", barmode: "group", height: 460,
+    xaxis: { title: "Sector", tickangle: -40 },
+    yaxis: { title: "Average daily return (%)" },
     margin: { b: 100 }, legend: { orientation: "h", y: -0.3 },
     shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 0, y1: 0, line: { color: "black", width: 0.8 } }]
   });
 }
 
-// 5. 滚动 Beta (带置信带)
+// 5. Rolling beta = covariance / market variance over the same window (not an OLS regression).
+// No fixed +/-0.15 band is drawn because it is not a confidence interval.
 function renderBeta() {
   const dates = sliceDates();
   const traces = [];
@@ -382,23 +395,19 @@ function renderBeta() {
 
   for (const code of codes) {
     const beta = sliceArr(DATA.etf[code].beta60);
-    if (codes.length === 1) {
-      const upper = beta.map(v => v == null ? null : v + 0.15);
-      const lower = beta.map(v => v == null ? null : v - 0.15);
-      traces.push({ x: dates, y: upper, mode: "lines", line: { width: 0 }, showlegend: false, hoverinfo: "skip" });
-      traces.push({ x: dates, y: lower, mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: "rgba(46,107,143,0.15)", name: "95% CI (近似)", hoverinfo: "skip" });
-    }
     traces.push({ x: dates, y: beta, name: DATA.names[code], mode: "lines", line: { width: 2 } });
   }
 
   draw("chart-beta", traces, {
-    title: "60日滚动 beta" + (codes.length === 1 ? "（含近似置信带）" : "（多标的对比）"),
+    title: "60-day rolling beta (covariance / variance)",
     height: 400,
+    xaxis: { title: "Date" },
+    yaxis: { title: "beta" },
     shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 1, y1: 1, line: { dash: "dash", color: "black" } }]
   });
 }
 
-// 6. 动态相关性热图
+// 6. Rolling correlation heatmap
 function pearson(a, b) {
   let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
   for (let i = 0; i < a.length; i++) {
@@ -416,7 +425,7 @@ function renderCorr() {
 
   if (codes.length < 2) { 
       Plotly.purge(el);
-      el.innerHTML = '<div class="empty">请至少选择 2 个标的</div>'; 
+      el.innerHTML = '<div class="empty">Select at least 2 ETFs</div>'; 
       return; 
   }
 
@@ -435,11 +444,20 @@ function renderCorr() {
 
   draw("chart-corr", [{
     type: "heatmap", z: z, x: codes.map(c => DATA.names[c]), y: codes.map(c => DATA.names[c]),
-    colorscale: "RdBu", zmid: 0, zmin: -1, zmax: 1, text: z.map(r => r.map(v => v != null ? v.toFixed(2) : "")), texttemplate: "%{text}"
-  }], { title: "相关性分析（平均 " + (cntPair ? (sumPair / cntPair).toFixed(2) : "N/A") + "）", height: Math.max(380, 40 * n + 180), xaxis: { tickangle: -40 }, hovermode: "closest", showlegend: false });
+    colorscale: "RdBu", zmid: 0, zmin: -1, zmax: 1,
+    text: z.map(r => r.map(v => v != null ? v.toFixed(2) : "")), texttemplate: "%{text}",
+    colorbar: { title: "Correlation" }
+  }], {
+    title: "Correlation analysis (average " + (cntPair ? (sumPair / cntPair).toFixed(2) : "N/A") + "）",
+    height: Math.max(380, 40 * n + 180),
+    xaxis: { title: "Sector", tickangle: -40 },
+    yaxis: { title: "Sector" },
+    hovermode: "closest",
+    showlegend: false
+  });
 }
 
-// 7. 月度热图
+// 7. Monthly return heatmap
 function renderMonthly() {
   const codes = selectedCodes();
   const months = DATA.monthly.months, [s] = dateRange();
@@ -447,27 +465,35 @@ function renderMonthly() {
   const keepIdx = months.map((m, i) => m >= startMonth ? i : -1).filter(i => i >= 0);
   draw("chart-monthly", [{
     type: "heatmap", z: codes.map(c => keepIdx.map(i => DATA.monthly.data[c][i])),
-    x: keepIdx.map(i => months[i]), y: codes.map(c => DATA.names[c]), colorscale: "RdBu", zmid: 0
-  }], { title: "行业月度收益热图", height: Math.max(300, 28 * codes.length + 140), xaxis: { tickangle: -45 }, hovermode: "closest", showlegend: false });
+    x: keepIdx.map(i => months[i]), y: codes.map(c => DATA.names[c]), colorscale: "RdBu", zmid: 0,
+    colorbar: { title: "Monthly return (%)" }
+  }], {
+    title: "Sector monthly returns",
+    height: Math.max(300, 28 * codes.length + 140),
+    xaxis: { title: "Month", tickangle: -45 },
+    yaxis: { title: "Sector" },
+    hovermode: "closest",
+    showlegend: false
+  });
 }
 
-// 8. 明细表（增加计量字段）
+// 8. Detail table (with econometric fields)
 let tableSort = { col: null, asc: true };
 function renderTable() {
   const codes = selectedCodes();
   const [s, e] = dateRange();
-  const cols = ["行业", "代码", "收盘价", "当日涨跌%", "区间涨跌%", "20日动量%", "20日超额%", "20日波动率%", "60日beta", "当前回撤%", "成交额(亿)", "较20日均额", "CAPM Beta", "年化 Alpha%", "Alpha p值", "协整 p值"];
+  const cols = ["Sector", "Code", "Close", "Daily %", "Period %", "20d Momentum %", "20d Excess %", "20d Vol %", "60d Beta", "Drawdown %", "Turnover (100M)", "vs 20d Avg", "CAPM Beta", "Annual Alpha %", "Alpha p-value", "Coint p-value"];
 
   const rows = codes.map(c => {
     const L = DATA.latest[c], cl = DATA.etf[c].close;
     let base = cl.slice(s, e + 1).find(v => v != null), end = cl[e];
     const rangeRet = base && end != null ? (end / base - 1) * 100 : null;
     return {
-      "行业": DATA.names[c], "代码": c, "收盘价": L.close, "当日涨跌%": L.ret_today * 100,
-      "区间涨跌%": rangeRet, "20日动量%": L.mom20 * 100, "20日超额%": L.excess20 * 100,
-      "20日波动率%": L.vol20 * 100, "60日beta": L.beta60, "当前回撤%": L.drawdown * 100,
-      "成交额(亿)": L.amount, "较20日均额": L.amount_ratio,
-      "CAPM Beta": L.capm_beta, "年化 Alpha%": L.capm_alpha * 100, "Alpha p值": L.alpha_p, "协整 p值": L.coint_p
+      "Sector": DATA.names[c], "Code": c, "Close": L.close, "Daily %": L.ret_today * 100,
+      "Period %": rangeRet, "20d Momentum %": L.mom20 * 100, "20d Excess %": L.excess20 * 100,
+      "20d Vol %": L.vol20 * 100, "60d Beta": L.beta60, "Drawdown %": L.drawdown * 100,
+      "Turnover (100M)": L.amount, "vs 20d Avg": L.amount_ratio,
+      "CAPM Beta": L.capm_beta, "Annual Alpha %": L.capm_alpha * 100, "Alpha p-value": L.alpha_p, "Coint p-value": L.coint_p
     };
   });
 
@@ -483,18 +509,18 @@ function renderTable() {
     if (v == null || v === "") return "-";
     if (typeof v === "string") return v;
     if (isNaN(v)) return "-";
-    if (c.includes("p值")) return v.toFixed(4);
-    if (c === "CAPM Beta" || c === "较20日均额") return v.toFixed(2);
-    if (c === "收盘价") return v.toFixed(3);
-    if (c === "成交额(亿)") return v.toFixed(2);
-    if (c === "20日波动率%" || c === "当前回撤%") return v.toFixed(1);
+    if (c.includes("p-value")) return v.toFixed(4);
+    if (c === "CAPM Beta" || c === "vs 20d Avg") return v.toFixed(2);
+    if (c === "Close") return v.toFixed(3);
+    if (c === "Turnover (100M)") return v.toFixed(2);
+    if (c === "20d Vol %" || c === "Drawdown %") return v.toFixed(1);
     return (v >= 0 ? "+" : "") + v.toFixed(2);
   };
 
   const colorCls = (c, v) => {
     if (typeof v !== "number" || isNaN(v)) return "";
-    if (c.includes("p值") && v < 0.05) return "sig"; 
-    if (["当日涨跌%", "区间涨跌%", "20日动量%", "20日超额%", "年化 Alpha%"].includes(c)) return v > 0 ? "pos" : "neg";
+    if (c.includes("p-value") && v < 0.05) return "sig"; 
+    if (["Daily %", "Period %", "20d Momentum %", "20d Excess %", "Annual Alpha %"].includes(c)) return v > 0 ? "pos" : "neg";
     return "";
   };
 
@@ -523,7 +549,7 @@ function renderAll() {
   renderCorr(); 
   renderMonthly(); 
   renderTable();
-  document.getElementById("selected-count").textContent = "已选 " + selectedCodes().length + " / " + DATA.codes.length;
+  document.getElementById("selected-count").textContent = "Selected " + selectedCodes().length + " / " + DATA.codes.length;
 }
 
 function init() {
@@ -549,19 +575,19 @@ init();
 """
 
 HTML_TEMPLATE = """<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>行业ETF轮动与风险看板</title>
+<title>Industry ETF Rotation & Risk Dashboard</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>__CSS__</style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>行业ETF轮动与风险看板</h1>
-    <div class="meta">最近交易日快照：__LAST_DATE__ · 数据来源：Tushare Pro · 基准：沪深300</div>
+    <h1>Industry ETF Rotation & Risk Dashboard</h1>
+    <div class="meta">Latest trading day: __LAST_DATE__ · Source: Tushare Pro · Benchmark: CSI 300</div>
     <div class="verdict">__VERDICT__</div>
   </header>
 
@@ -569,17 +595,17 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
   <div class="card controls">
     <div class="control-group">
-      <label>时间范围</label>
+      <label>Time range</label>
       <div class="btn-group" id="range-btns">
-        <button data-range="1M">近1月</button><button data-range="3M">近3月</button>
-        <button data-range="6M" class="active">近半年</button><button data-range="1Y">近1年</button><button data-range="ALL">全部</button>
+        <button data-range="1M">1M</button><button data-range="3M">3M</button>
+        <button data-range="6M" class="active">6M</button><button data-range="1Y">1Y</button><button data-range="ALL">All</button>
       </div>
     </div>
     <div class="control-group">
-      <label>标的筛选</label>
-      <button class="mini-btn" id="btn-all">全选</button>
-      <button class="mini-btn" id="btn-none">清空</button>
-      <button class="mini-btn" id="btn-default">恢复默认</button>
+      <label>Filter ETFs</label>
+      <button class="mini-btn" id="btn-all">Select all</button>
+      <button class="mini-btn" id="btn-none">Clear</button>
+      <button class="mini-btn" id="btn-default">Reset</button>
       <span class="selected-count" id="selected-count"></span>
     </div>
     <div class="etf-checks" id="etf-checks"></div>
@@ -604,15 +630,27 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <div class="card"><div id="chart-monthly" class="plot"></div></div>
 
   <div class="card">
-    <h2>行业ETF明细（点击表头排序）</h2>
+    <h2>Sector ETF detail (click column headers to sort)</h2>
     <div id="table-wrap"></div>
   </div>
 
   <div class="card note">
-    <b>口径说明：</b>
-    <b>累计净值走势</b>以区间首日价格为 1 进行归一化，沪深300以粗虚线突出；<b>20日波动率</b>为滚动标准差年化；<b>GARCH条件波动率</b>采用 GARCH(1,1)-t 模型拟合。<b>滚动beta</b>为 60 日滚动回归，当仅选中1个标的时显示近似置信带。<b>CAPM回归</b>采用 OLS 叠加 HAC 标准误（Newey-West），Alpha 为年化值。<b>协整检验</b>采用 Engle-Granger，基于对数价格与沪深300测算。<b>p值</b>小于 0.05 时标蓝，表示统计显著。<br><b>免责声明：</b>本页面仅用于教育性数据分析与可视化，不构成任何投资建议或交易推荐。
+    <b>Method notes:</b>
+    <b>Cumulative net value</b> is normalised to 1 at the first valid price in
+    the selected range; the CSI 300 is shown as a thick dashed line.
+    <b>20-day volatility</b> is the annualised rolling standard deviation (%).
+    <b>GARCH conditional volatility</b> comes from a GARCH(1,1)-t model.
+    <b>Rolling beta</b> is the 60-day covariance divided by the contemporaneous
+    market variance; no fixed-width band is drawn. <b>CAPM regressions</b> use
+    OLS with HAC standard errors (Newey-West, 5 lags); annual alpha is the
+    daily intercept times 252, and p-values refer to that daily intercept.
+    <b>Cointegration</b> uses the Engle-Granger method on log prices versus the
+    CSI 300. <b>p-values</b> below 0.05 are highlighted. <b>Turnover</b> is
+    converted from Tushare's thousand-CNY units to 100M CNY.<br>
+    <b>Disclaimer:</b> This page is for educational data analysis and
+    visualisation only; it is not investment advice or a trading recommendation.
   </div>
-  <div class="footer">Built with Python · pandas · Plotly · GitHub Pages</div>
+  <div class="footer">Built with Python, pandas and Plotly</div>
 </div>
 <script>__JS__</script>
 </body>

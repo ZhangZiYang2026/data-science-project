@@ -83,6 +83,19 @@ def daily_returns(price: pd.DataFrame) -> pd.DataFrame:
     return price / price.shift(1) - 1.0
 
 
+def rolling_beta(returns: pd.DataFrame, market: pd.Series, window: int = 60) -> pd.DataFrame:
+    """Rolling beta = rolling covariance / rolling variance of the market.
+
+    The variance uses the same window as the covariance. Using the full-sample
+    variance instead would multiply every beta by one constant and would not
+    be a 60-day beta.
+    """
+    market = market.reindex(returns.index)
+    covariance = returns.rolling(window).cov(market)
+    variance = market.rolling(window).var()
+    return covariance.div(variance, axis=0)
+
+
 def annualised_return(returns: pd.DataFrame, periods: int = 252) -> pd.Series:
     """Geometric annualised return, computed per column on available observations."""
     counts = returns.notna().sum()

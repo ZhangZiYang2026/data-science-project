@@ -1,79 +1,129 @@
-# econometrics.py
+"""econometrics.py
+
+Stationarity tests, CAPM, Engle-Granger cointegration and GARCH(1,1).
+
+Prices are the split-adjusted series from cleaning.py. Raw files are not
+changed. Derived tables written here:
+
+    data/stationarity_tests.csv
+    data/capm_results.csv
+    data/cointegration_results.csv
+    data/garch_vol.csv
+"""
+
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-from statsmodels.tsa.stattools import adfuller, kpss, coint
 from arch import arch_model
-from pathlib import Path
+from statsmodels.tsa.stattools import adfuller, coint, kpss
 
 import cleaning as cl
 
-# 读取数据（已做拆分/分红修正，见 cleaning.py）
-close = cl.load_etf_close()
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+BENCHMARK = "000300.SH"
 
-idx_close = cl.load_index_close()
 
-common_dates = close.index.intersection(idx_close.index)
-close = close.loc[common_dates]
-idx_close = idx_close.loc[common_dates]
+def _pvalues(series: pd.Series) -> tuple[float, float]:
+    """ADF and KPSS p-values for one series.
 
-returns = cl.daily_returns(close).dropna(how="all")
-mkt = cl.daily_returns(idx_close)["000300.SH"].reindex(returns.index)
+    statsmodels censors KPSS p-values at 0.01 and 0.10. A printed warning
+    from statsmodels means the value is a bound, not an exact probability.
+    """
+    observed = series.dropna()
+    adf_p = adfuller(observed, autolag="AIC")[1]
+    kpss_p = kpss(observed, regression="c", nlags="auto")[1]
+    return float(adf_p), float(kpss_p)
 
-print("1. 平稳性检验 (ADF & KPSS)...")
-stationarity_results = []
-for col in list(close.columns)[:3]:  # 为了节省时间，只跑前3个示例，可以取消切片跑全部
-    # 价格序列
-    adf_p = adfuller(close[col].dropna(), autolag="AIC")[1]
-    kpss_p = kpss(close[col].dropna(), regression="c", nlags="auto")[1]
-    stationarity_results.append({"series": f"{col}_price", "adf_p": adf_p, "kpss_p": kpss_p})
 
-    # 收益率序列
-    adf_p = adfuller(returns[col].dropna(), autolag="AIC")[1]
-    kpss_p = kpss(returns[col].dropna(), regression="c", nlags="auto")[1]
-    stationarity_results.append({"series": f"{col}_return", "adf_p": adf_p, "kpss_p": kpss_p})
-pd.DataFrame(stationarity_results).to_csv("data/stationarity_tests.csv", index=False)
+def main() -> None:
+    close = cl.load_etf_close()
+    index_close = cl.load_index_close()
+    common_dates = close.index.intersection(index_close.index)
+    close = close.loc[common_dates]
+    index_close = index_close.loc[common_dates]
 
-print("2. CAPM 回归 + 协整检验...")
-capm_data = []
-coint_data = []
-for col in close.columns:
-    y = returns[col].dropna()
-    x = sm.add_constant(mkt.reindex(y.index))
+    returns = cl.daily_returns(close).dropna(how="all")
+    market = cl.daily_returns(index_close)[BENCHMARK].reindex(returns.index)
 
-    # CAPM 回归 (HAC)
-    model = sm.OLS(y, x).fit(cov_type="HAC", cov_kwds={"maxlags": 5})
-    alpha_annual = model.params["const"] * 252
-    alpha_p = model.pvalues["const"]
-    beta = model.params.iloc[1]
-    beta_p = model.pvalues.iloc[1]
+    print("1. Stationarity tests (ADF and KPSS) for every ETF...")
+    stationarity_rows = []
+    for code in close.columns:
+        price_adf, price_kpss = _pvalues(close[code])
+        return_adf, return_kpss = _pvalues(returns[code])
+        stationarity_rows.append({"series": f"{code}_price", "adf_p": price_adf, "kpss_p": price_kpss})
+        stationarity_rows.append({"series": f"{code}_return", "adf_p": return_adf, "kpss_p": return_kpss})
+    pd.DataFrame(stationarity_rows).to_csv(DATA_DIR / "stationarity_tests.csv", index=False)
 
-    # 协整检验 (与沪深300对数价格)
-    s1 = np.log(close[col]).dropna()
-    s2 = np.log(idx_close["000300.SH"]).reindex(s1.index).dropna()
-    s1, s2 = s1.align(s2, join="inner")
-    coint_p = coint(s1, s2)[1]
+    print("2. CAPM with HAC standard errors, and Engle-Granger cointegration...")
+    capm_rows = []
+    coint_rows = []
+    for code in close.columns:
+        etf_return = returns[code].dropna()
+        design = sm.add_constant(market.reindex(etf_return.index))
+        valid = design.notna().all(axis=1)
+        # Alpha is the daily intercept. Multiplying by 252 reports it on an
+        # annual scale. The p-value still refers to that daily intercept.
+        model = sm.OLS(etf_return[valid], design[valid]).fit(cov_type="HAC", cov_kwds={"maxlags": 5})
+        alpha_annual = float(model.params["const"] * 252)
+        alpha_p = float(model.pvalues["const"])
+        beta = float(model.params.iloc[1])
+        beta_p = float(model.pvalues.iloc[1])
 
-    capm_data.append({"code": col, "capm_beta": beta, "capm_alpha": alpha_annual, "alpha_p": alpha_p})
-    coint_data.append({"code": col, "coint_p": coint_p})
+        log_etf = np.log(close[code]).dropna()
+        log_market = np.log(index_close[BENCHMARK]).reindex(log_etf.index).dropna()
+        log_etf, log_market = log_etf.align(log_market, join="inner")
+        coint_p = float(coint(log_etf, log_market)[1])
 
-pd.DataFrame(capm_data).to_csv("data/capm_results.csv", index=False)
-pd.DataFrame(coint_data).to_csv("data/cointegration_results.csv", index=False)
+        capm_rows.append(
+            {
+                "code": code,
+                "capm_beta": beta,
+                "capm_beta_p": beta_p,
+                "capm_alpha": alpha_annual,
+                "alpha_p": alpha_p,
+                "observations": int(valid.sum()),
+            }
+        )
+        coint_rows.append({"code": code, "coint_p": coint_p})
 
-print("3. GARCH 波动率建模...")
-garch_vol = pd.DataFrame(index=returns.index)
-# 对沪深300跑 GARCH(1,1)
-mkt_r = mkt.dropna() * 100
-res = arch_model(mkt_r, vol="Garch", p=1, q=1, dist="t").fit(disp="off")
-garch_vol["000300.SH"] = res.conditional_volatility / 100 * np.sqrt(252)
+    pd.DataFrame(capm_rows).to_csv(DATA_DIR / "capm_results.csv", index=False)
+    pd.DataFrame(coint_rows).to_csv(DATA_DIR / "cointegration_results.csv", index=False)
 
-for col in close.columns:
-    r = returns[col].dropna() * 100
+    print("3. GARCH(1,1) with Student-t innovations...")
+    garch_vol = pd.DataFrame(index=returns.index)
+    skipped = []
+
+    def fit_garch(simple_return: pd.Series) -> pd.Series:
+        # arch expects returns in percent. The stored series is an annualised
+        # conditional volatility in decimal form, comparable to rolling vol.
+        percent = simple_return.dropna() * 100.0
+        result = arch_model(percent, vol="Garch", p=1, q=1, dist="t").fit(disp="off")
+        annualised = result.conditional_volatility / 100.0 * np.sqrt(252)
+        return annualised
+
     try:
-        res = arch_model(r, vol="Garch", p=1, q=1, dist="t").fit(disp="off")
-        garch_vol[col] = res.conditional_volatility / 100 * np.sqrt(252)
-    except Exception:
-        pass
-garch_vol.to_csv("data/garch_vol.csv")
+        garch_vol[BENCHMARK] = fit_garch(market)
+    except Exception as exc:
+        skipped.append((BENCHMARK, str(exc)))
+        print(f"GARCH skipped {BENCHMARK}: {exc}")
 
-print("计量分析完成，结果已保存到 data/ 目录。")
+    for code in close.columns:
+        try:
+            garch_vol[code] = fit_garch(returns[code])
+        except Exception as exc:
+            skipped.append((code, str(exc)))
+            print(f"GARCH skipped {code}: {exc}")
+
+    garch_vol.to_csv(DATA_DIR / "garch_vol.csv")
+    if skipped:
+        print(f"GARCH finished with {len(skipped)} failed series.")
+    else:
+        print("GARCH finished for CSI 300 and every ETF.")
+    print(f"Derived tables saved in {DATA_DIR}")
+
+
+if __name__ == "__main__":
+    main()

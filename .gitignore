@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+
+# WorkBuddy local notes
+.workbuddy/
+
+# Secrets - never commit API tokens
+.env
+.env.*
+secrets.json
+
+# OS
+.DS_Store
+Thumbs.db
