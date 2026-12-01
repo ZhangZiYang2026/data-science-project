@@ -34,7 +34,7 @@ python download_etf_data.py
 python download_index.py
 ```
 
-Those scripts skip files that are already on disk. They were not called during the reproduction test recorded in `PROJECT_IMPROVEMENT_REPORT.md`, because the local files were already present and no new download was required.
+Those scripts skip files that are already on disk. They were not called during the reproduction test, because the local files were already present and no new download was required.
 
 ## 5. Methods and Tools
 
@@ -69,9 +69,9 @@ Over the full sample the highest annualised returns are coal (+14.13 percent), c
 
 The same script records 20-, 60- and 120-day momentum, 20- and 60-day volatility, drawdown, 60-day beta, 60-day correlation with the CSI 300, and a three-level market-volatility regime. The regime is the tercile of the CSI 300’s 20-day volatility rank inside this sample.
 
-On 6 November 2026 the 20 ETFs together traded **104.73 × 10^8 CNY** (104.73 x 10^8 CNY, about 10.47 billion CNY). The dashboard converts thousand CNY to 100 million CNY with `amount / 1e5`.
+On 6 November 2026 the 20 ETFs together traded **104.73 × 10^8 CNY** (about 10.47 billion CNY). The dashboard converts thousand CNY to 100 million CNY with `amount / 1e5`.
 
-`econometrics.py` runs ADF and KPSS on all 20 price series and all 20 return series. Eighteen price series do not reject a unit root by ADF at the 5 percent level, while every price series has a KPSS p-value below 0.05. Every return series rejects a unit root by ADF, and no return series has a KPSS p-value below 0.05. statsmodels censors KPSS p-values at the edge of its table (0.01 or 0.10), and it printed that warning during the run. Engle–Granger tests of log prices against log CSI 300 reject the no-cointegration null at 5 percent for 2 of 20 ETFs: defense (`512660.SH`, p = 0.026) and infrastructure (`516950.SH`, p = 0.030). Those two series are also the only prices that reject a unit root by ADF. GARCH(1,1) with Student-t innovations fitted for the CSI 300 and for every ETF. The volatility file starts on 3 January 2020, the first day with a return, and is missing only where an ETF was not yet listed. No series was skipped.
+`econometrics.py` runs ADF and KPSS on all 20 price series and all 20 return series. Eighteen price series do not reject a unit root by ADF at the 5 percent level, while every price series has a KPSS p-value below 0.05. Every return series rejects a unit root by ADF, and no return series has a KPSS p-value below 0.05. statsmodels censors KPSS p-values at the edge of its table (0.01 or 0.10), and it printed that warning during the run. Engle–Granger tests of log prices against log CSI 300 reject the no-cointegration null at 5 percent for 2 of 20 ETFs: defense (`512660.SH`, p = 0.026) and infrastructure (`516950.SH`, p = 0.030). GARCH(1,1) with Student-t innovations fitted for the CSI 300 and for every ETF. No series was skipped.
 
 ## 8. Key Findings
 
@@ -87,11 +87,11 @@ These figures come from `python analysis.py` and `python econometrics.py` on the
 
 Both figures are written by `make_figures.py` from the same adjusted prices as the tables. Each selected line in Figure 1 starts at 1 on that series’ first observed price. Days before listing are left blank.
 
-![Cumulative value of selected industry ETFs versus the CSI 300](images/fig1_cumulative_performance.png)
+![Cumulative value of selected industry ETFs versus the CSI 300](fig1_cumulative_performance.png)
 
 Figure 1 supports findings 3 and 4: coal spends much of the sample above the other lines, communication and semiconductors rise sharply toward the end, and real estate finishes below 1. The CSI 300 is the dashed black line.
 
-![Annualised risk and return, January 2020 to November 2026](images/fig2_risk_return_map.png)
+![Annualised risk and return, January 2020 to November 2026](fig2_risk_return_map.png)
 
 Figure 2 supports findings 1 and 4. Banks and utilities sit at the left, with low volatility. Coal, communication and semiconductors sit at the upper right. Real estate is the lowest point. The red star is the CSI 300.
 
@@ -99,20 +99,18 @@ The interactive page `dashboard/index.html` repeats the adjusted prices, turnove
 
 ## 10. Limitations
 
-- The ±25 percent rule is a heuristic. A distribution smaller than 25 percent is left unadjusted. A genuine move larger than 25 percent would be treated as a corporate action. The 12 detected jumps are far outside the normal daily limit, but the rule is not an official adjustment factor from the exchange.
+- The ±25 percent rule is a heuristic. A distribution smaller than 25 percent is left unadjusted. A genuine move larger than 25 percent would be treated as a corporate action.
 - The ETF list is today’s list. Funds that listed after 2020 enter the panel late, so early cross-sectional comparisons do not include them. Utilities are missing 489 price days.
 - KPSS p-values are censored by the statsmodels lookup table. A reported value of 0.01 or 0.10 is a bound.
-- CAPM alpha is 252 times the daily intercept. It is not a compounded annual return. Beta estimates assume the CSI 300 is the relevant market portfolio.
+- CAPM alpha is 252 times the daily intercept. It is not a compounded annual return. Beta assumes the CSI 300 is the relevant market portfolio.
 - The 60-day beta has no intercept and no standard error. The dashboard does not draw a confidence band.
-- The zero-rate return-to-volatility ratio ignores the risk-free rate, trading costs and dividends that the price adjustment may have removed.
 - Momentum and turnover are descriptive. There is no walk-forward backtest.
-- GARCH(1,1)-t is one volatility model. A failed fit would be printed and omitted; none failed in the run that produced `data/garch_vol.csv`.
-- Two log-price series reject no-cointegration at 5 percent. That is a sample result for those two ETFs, not evidence of a hedge that survives costs.
+- GARCH(1,1)-t is one volatility model. No fit failed in the run that produced `data/garch_vol.csv`.
 - The vendor does not guarantee that the feed is complete or timely, and the licence does not authorise redistribution. Results describe this A-share industry sample only.
 
 ## 11. Installation Instructions
 
-Use Python 3.10 or newer. The commands below were checked with the package floors in `requirements.txt`. On this machine the successful run used Anaconda: pandas 2.2.2, numpy 1.26.4, statsmodels 0.14.2, matplotlib 3.9.2 and arch 8.0.0.
+Use Python 3.10 or newer. On this machine the successful run used Anaconda: pandas 2.2.2, numpy 1.26.4, statsmodels 0.14.2, matplotlib 3.9.2 and arch 8.0.0.
 
 ```powershell
 cd <path-to-this-repository>
@@ -121,9 +119,7 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-On macOS or Linux, activate the environment with `source .venv/bin/activate`.
-
-A new virtual environment could not be finished on the computer used for this write-up: `pip install` stopped with `OSError: [Errno 28] No space left on device` because drive C: had almost no free space. The analysis itself was then run with the Anaconda interpreter named above. If `pip install` fails for the same reason, free disk space and repeat the install, or use an existing environment that already satisfies `requirements.txt`.
+A new virtual environment could not be finished on the computer used for this write-up: `pip install` stopped with `OSError: [Errno 28] No space left on device`. The analysis was then run with the Anaconda interpreter named above. If `pip install` fails for the same reason, free disk space and repeat, or use an existing environment that satisfies `requirements.txt`.
 
 No API token is required for the steps in the next section when the files in `data/` are already present.
 
@@ -138,11 +134,11 @@ python make_figures.py
 python build_dashboard.py
 ```
 
-`econometrics.py` rewrites `data/stationarity_tests.csv`, `data/capm_results.csv`, `data/cointegration_results.csv` and `data/garch_vol.csv`. `analysis.py` rewrites `data/performance_summary.csv` and `data/latest_status.csv`. `make_figures.py` writes `images/figure_1.png` and `images/figure_2.png`. `build_dashboard.py` writes `dashboard/index.html`. None of these commands modifies `data/raw/`, `data/index/` or the long panel files.
+`econometrics.py` rewrites `data/stationarity_tests.csv`, `data/capm_results.csv`, `data/cointegration_results.csv` and `data/garch_vol.csv`. `analysis.py` rewrites `data/performance_summary.csv` and `data/latest_status.csv`. `make_figures.py` writes `fig1_cumulative_performance.png` and `fig2_risk_return_map.png`. `build_dashboard.py` writes `dashboard/index.html`.
 
-There is no Jupyter notebook. The four commands above are the analysis, in an order that lets the dashboard read the new regression and GARCH files. `analysis.py` and `make_figures.py` do not need the regression output and can be run before `econometrics.py`.
+There is no Jupyter notebook. The four commands above are the analysis. `analysis.py` and `make_figures.py` do not need the regression output and can be run before `econometrics.py`.
 
-Optional refresh from Tushare, only with your own token and only if you intend to replace the local files:
+Optional refresh from Tushare, only with your own token:
 
 ```powershell
 $env:TUSHARE_TOKEN="your_token_here"
